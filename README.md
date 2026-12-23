@@ -35,39 +35,41 @@ Instead of drawing eyes geometrically, the script generates a dense wall of read
 
 ## Usage
 
-1. Place a close-up photo (`eyes.jpg`) or a short blinking video (`eyes.mp4`) inside the project folder.
-2. Open `eye_typography.py` and set `INPUT_PATH` to your filename:
-   ```python
-   INPUT_PATH = "eyes.mp4"
-   ```
-3. Choose your mode (`"classic"` or `"cinematic"`) and run the script:
-   ```bash
-   python eye_typography.py
-   ```
-   *(Or `py eye_typography.py` on Windows.)*
+Run the script directly from the terminal using command-line flags—no code edits required:
 
-4. Your rendered video will be saved in the same folder as `viral_eye_typography.mp4`.
+```bash
+# Default run (reads eyes.mp4 in cinematic cyan_gold mode with stabilization)
+python eye_typography.py
 
-## Configuration
+# Cinematic mode with cyber_blue color grade and auto-stabilization
+python eye_typography.py -i my_clip.mp4 -m cinematic -c cyber_blue --stabilize
 
-Customize the output by editing the constants at the top of `eye_typography.py`:
+# Classic mode (natural colors, static text) with stabilization disabled
+python eye_typography.py -i my_clip.mp4 -m classic --no-stabilize -o classic_out.mp4
 
-| Setting | Default | Description |
-| :--- | :--- | :--- |
-| `INPUT_PATH` | `"eyes.mp4"` | Path to your input photo or video |
-| `OUTPUT_PATH` | `"viral_eye_typography.mp4"` | Output `.mp4` filename |
-| `RENDER_MODE` | `"cinematic"` | `"classic"` (natural colors, static text) or `"cinematic"` (color-graded, scrolling text, richer glow) |
-| `ORIENTATION_MODE` | `"auto"` | `"auto"` (matches source), `"portrait"` (`1080x1920`), `"landscape"` (`1920x1080`), or `"original"` |
-| `STABILIZE_VIDEO` | `True` | Enables 2-pass optical-flow stabilization for shaky video clips |
-| `STABILIZE_SMOOTHING` | `15` | Motion smoothing radius (higher = smoother camera) |
-| `STABILIZE_BORDER_ZOOM` | `1.04` | Slight zoom to hide black edges during stabilization |
-| `COLOR_PRESET` | `"cyan_gold"` | Cinematic grade: `"natural"`, `"cyan_gold"`, `"noir"`, `"cyber_blue"`, or `"crimson_dusk"` |
-| `SCROLL_SPEED_X` / `Y` | `0.6` / `0.25` | Scrolling text drift in pixels per frame (cinematic mode only; `0` disables) |
-| `FONT_SIZE` | `15` | Smaller = sharper facial detail; larger = more readable text |
-| `LINE_SPACING` | `17` | Vertical spacing between lines of text |
-| `CONTRAST_BOOST` | `1.35` | Enhances highlights and crushes dark shadows |
-| `GLOW_STRENGTH` | `0.55` | Soft neon bloom on bright areas (`0.0` disables glow) |
-| `QUOTES` | `[...]` | List of quotes, words, or lyrics used to form the image |
+# Photo with smaller font for sharper detail, locked to portrait (1080x1920)
+python eye_typography.py -i portrait.jpg --font-size 12 --orientation portrait
+
+# View all available flags
+python eye_typography.py --help
+```
+
+*(On Windows, use `py` instead of `python` if `python` is not in your PATH.)*
+
+## CLI Flags
+
+| Flag | Choices / Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-i`, `--input` | Path | `eyes.mp4` | Input photo (`.jpg`, `.png`, `.webp`) or video (`.mp4`, `.mov`) |
+| `-o`, `--output` | Path | `viral_eye_typography.mp4` | Output `.mp4` filename |
+| `-m`, `--mode` | `classic`, `cinematic` | `cinematic` | `classic` (natural colors, static text) or `cinematic` (graded, scrolling text, richer glow) |
+| `-c`, `--color` | `natural`, `cyan_gold`, `noir`, `cyber_blue`, `crimson_dusk` | `cyan_gold` | Color-grading preset (used in `cinematic` mode) |
+| `--orientation` | `auto`, `portrait`, `landscape`, `original` | `auto` | Locks output orientation (`auto` matches source) |
+| `--stabilize` / `--no-stabilize` | Boolean flag | `--stabilize` | Enables or disables 2-pass optical-flow video stabilization |
+| `--font-size` | Integer | `15` | Typography font size in px (smaller = sharper detail) |
+| `--glow` | Float | `0.55` | Soft neon bloom intensity (`0.0` disables glow) |
+
+To customize the quote pool (`QUOTES`), scrolling speeds (`SCROLL_SPEED_X` / `Y`), or photo zoom settings, edit the constants at the top of `eye_typography.py`.
 
 ## Tips for Best Results
 
