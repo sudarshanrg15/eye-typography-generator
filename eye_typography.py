@@ -1,3 +1,4 @@
+import argparse
 import math
 import os
 import random
@@ -6,46 +7,31 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 # ============================================================================
-# SETTINGS — Edit these to customize your video
+# DEFAULT SETTINGS (overridable via CLI flags)
 # ============================================================================
-INPUT_PATH = "eyes.mp4"                  # Works with .jpg, .png, .mp4, .mov
-OUTPUT_PATH = "v3_eye_typography.mp4"
+DEFAULT_INPUT = "eyes.mp4"
+DEFAULT_OUTPUT = "v4.1_eye_typography.mp4"
+DEFAULT_RENDER_MODE = "cinematic"
+DEFAULT_ORIENTATION = "auto"
+DEFAULT_COLOR_PRESET = "cyan_gold"
+DEFAULT_STABILIZE = True
 
-# Render Mode:
-#   "classic"   -> Original colors, stationary text, crisp contrast
-#   "cinematic" -> Color-graded preset, scrolling text motion, enhanced glow
-RENDER_MODE = "cinematic"
+STABILIZE_SMOOTHING = 15
+STABILIZE_BORDER_ZOOM = 1.04
 
-# Orientation Lock:
-#   "auto"      -> Portrait input -> 1080x1920 | Landscape input -> 1920x1080
-#   "portrait"  -> Always 1080x1920
-#   "landscape" -> Always 1920x1080
-#   "original"  -> Keep exact input dimensions
-ORIENTATION_MODE = "auto"
+DEFAULT_FONT_SIZE = 15
+DEFAULT_LINE_SPACING = 17
+CONTRAST_BOOST = 1.35
+DEFAULT_GLOW = 0.55
 
-# Auto Video Stabilization (only applies to video files)
-STABILIZE_VIDEO = True
-STABILIZE_SMOOTHING = 15    # Higher = smoother camera, slightly more crop lag
-STABILIZE_BORDER_ZOOM = 1.04  # Slight zoom to hide black edges during stabilization
+SCROLL_SPEED_X = 0.6
+SCROLL_SPEED_Y = 0.25
 
-FONT_SIZE = 15          # Smaller = sharper eye details; Larger = easier to read
-LINE_SPACING = 17       # Vertical distance between lines of text
-CONTRAST_BOOST = 1.35   # Makes eyes & catchlights pop against dark shadows
-GLOW_STRENGTH = 0.55    # 0.0 = crisp text only, 0.6 = cinematic glow
-
-# Used when RENDER_MODE = "cinematic":
-#   "natural", "cyan_gold", "noir", "cyber_blue", "crimson_dusk"
-COLOR_PRESET = "cyan_gold"
-SCROLL_SPEED_X = 0.6    # Pixels per frame (horizontal drift)
-SCROLL_SPEED_Y = 0.25   # Pixels per frame (vertical drift)
-
-# Photo-only animation settings
 PHOTO_DURATION_SEC = 6
 PHOTO_FPS = 30
 ZOOM_START = 1.45
 ZOOM_END = 1.0
 
-# Words / lyrics that form the face
 QUOTES = [
     "look beyond what you see",
     "we are made of stars",
@@ -60,6 +46,62 @@ QUOTES = [
     "consciousness observing itself",
     "infinite worlds inside a glance",
 ]
+
+
+# ============================================================================
+# CLI ARGUMENT PARSER
+# ============================================================================
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Transform close-up eye photos or videos into glowing typography MP4s."
+    )
+    parser.add_argument(
+        "-i", "--input",
+        default=DEFAULT_INPUT,
+        help=f"Input photo or video path (default: {DEFAULT_INPUT})",
+    )
+    parser.add_argument(
+        "-o", "--output",
+        default=DEFAULT_OUTPUT,
+        help=f"Output MP4 path (default: {DEFAULT_OUTPUT})",
+    )
+    parser.add_argument(
+        "-m", "--mode",
+        choices=["classic", "cinematic"],
+        default=DEFAULT_RENDER_MODE,
+        help=f"Render mode: classic or cinematic (default: {DEFAULT_RENDER_MODE})",
+    )
+    parser.add_argument(
+        "-c", "--color",
+        choices=["natural", "cyan_gold", "noir", "cyber_blue", "crimson_dusk"],
+        default=DEFAULT_COLOR_PRESET,
+        help=f"Color-grading preset for cinematic mode (default: {DEFAULT_COLOR_PRESET})",
+    )
+    parser.add_argument(
+        "--orientation",
+        choices=["auto", "portrait", "landscape", "original"],
+        default=DEFAULT_ORIENTATION,
+        help=f"Output orientation lock (default: {DEFAULT_ORIENTATION})",
+    )
+    parser.add_argument(
+        "--stabilize",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_STABILIZE,
+        help="Enable or disable 2-pass video stabilization (--stabilize / --no-stabilize)",
+    )
+    parser.add_argument(
+        "--font-size",
+        type=int,
+        default=DEFAULT_FONT_SIZE,
+        help=f"Typography font size in px (default: {DEFAULT_FONT_SIZE})",
+    )
+    parser.add_argument(
+        "--glow",
+        type=float,
+        default=DEFAULT_GLOW,
+        help=f"Neon glow intensity, 0.0 to disable (default: {DEFAULT_GLOW})",
+    )
+    return parser.parse_args()
 
 
 # ============================================================================
@@ -78,15 +120,14 @@ def load_windows_font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def resolve_target_size(src_w: int, src_h: int) -> tuple:
+def resolve_target_size(src_w: int, src_h: int, orientation: str) -> tuple:
     """Lock output orientation to match source video/photo or user override."""
-    if ORIENTATION_MODE == "original":
+    if orientation == "original":
         return (src_w, src_h)
-    if ORIENTATION_MODE == "portrait":
+    if orientation == "portrait":
         return (1080, 1920)
-    if ORIENTATION_MODE == "landscape":
+    if orientation == "landscape":
         return (1920, 1080)
-    # "auto": portrait stays portrait, landscape stays landscape
     return (1080, 1920) if src_h >= src_w else (1920, 1080)
 
 
@@ -112,18 +153,18 @@ def create_text_mask(width: int, height: int, font_size: int, line_spacing: int)
     return np.stack([mask, mask, mask], axis=-1)
 
 
-def get_scrolled_mask(text_mask: np.ndarray, frame_idx: int) -> np.ndarray:
+def get_scrolled_mask(text_mask: np.ndarray, frame_idx: int, render_mode: str) -> np.ndarray:
     """Seamlessly shift the text mask in cinematic mode."""
-    if RENDER_MODE == "classic" or (SCROLL_SPEED_X == 0 and SCROLL_SPEED_Y == 0):
+    if render_mode == "classic" or (SCROLL_SPEED_X == 0 and SCROLL_SPEED_Y == 0):
         return text_mask
     shift_x = int(round(frame_idx * SCROLL_SPEED_X))
     shift_y = int(round(frame_idx * SCROLL_SPEED_Y))
     return np.roll(text_mask, shift=(shift_y, shift_x), axis=(0, 1))
 
 
-def apply_color_grade(f_bgr: np.ndarray, preset: str) -> np.ndarray:
+def apply_color_grade(f_bgr: np.ndarray, render_mode: str, preset: str) -> np.ndarray:
     """Apply cinematic color grading to a normalized [0.0, 1.0] BGR float32 frame."""
-    if RENDER_MODE == "classic" or preset == "natural":
+    if render_mode == "classic" or preset == "natural":
         return f_bgr
 
     luma = 0.114 * f_bgr[:, :, 0] + 0.587 * f_bgr[:, :, 1] + 0.299 * f_bgr[:, :, 2]
@@ -181,17 +222,22 @@ def zoom_crop(frame: np.ndarray, zoom: float) -> np.ndarray:
 
 
 def apply_typography_effect(
-    frame: np.ndarray, text_mask: np.ndarray, frame_idx: int
+    frame: np.ndarray,
+    text_mask: np.ndarray,
+    frame_idx: int,
+    render_mode: str,
+    color_preset: str,
+    glow_strength: float,
 ) -> np.ndarray:
     """Map real pixel colors & brightness onto the text mask with mode-aware glow."""
     f = frame.astype(np.float32) / 255.0
     f = np.clip((f - 0.12) * CONTRAST_BOOST, 0.0, 1.0)
-    f = apply_color_grade(f, COLOR_PRESET)
+    f = apply_color_grade(f, render_mode, color_preset)
 
-    active_mask = get_scrolled_mask(text_mask, frame_idx)
+    active_mask = get_scrolled_mask(text_mask, frame_idx, render_mode)
     typed = f * active_mask
 
-    glow_amt = GLOW_STRENGTH * (0.65 if RENDER_MODE == "classic" else 1.0)
+    glow_amt = glow_strength * (0.65 if render_mode == "classic" else 1.0)
     if glow_amt > 0:
         glow = cv2.GaussianBlur(typed, (0, 0), sigmaX=6, sigmaY=6)
         typed = np.clip(typed + glow * glow_amt, 0.0, 1.0)
@@ -277,34 +323,37 @@ def stabilize_frame(frame: np.ndarray, dx: float, dy: float, da: float) -> np.nd
 # ============================================================================
 # MAIN PIPELINE
 # ============================================================================
-def process_media() -> None:
-    if not os.path.exists(INPUT_PATH):
-        print(f"Error: '{INPUT_PATH}' not found. Place a photo or video in this folder.")
+def process_media(args: argparse.Namespace) -> None:
+    if not os.path.exists(args.input):
+        print(f"Error: '{args.input}' not found. Provide a valid path with --input.")
         return
 
-    ext = os.path.splitext(INPUT_PATH)[1].lower()
+    ext = os.path.splitext(args.input)[1].lower()
     is_image = ext in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    line_spacing = max(args.font_size + 2, int(round(args.font_size * (DEFAULT_LINE_SPACING / DEFAULT_FONT_SIZE))))
 
     if is_image:
-        img = cv2.imread(INPUT_PATH)
+        img = cv2.imread(args.input)
         src_h, src_w = img.shape[:2]
-        target_size = resolve_target_size(src_w, src_h)
+        target_size = resolve_target_size(src_w, src_h, args.orientation)
         base_frame = fit_frame(img, target_size)
         h, w = base_frame.shape[:2]
-        text_mask = create_text_mask(w, h, FONT_SIZE, LINE_SPACING)
+        text_mask = create_text_mask(w, h, args.font_size, line_spacing)
 
         total_frames = PHOTO_DURATION_SEC * PHOTO_FPS
-        writer = cv2.VideoWriter(OUTPUT_PATH, fourcc, PHOTO_FPS, (w, h))
+        writer = cv2.VideoWriter(args.output, fourcc, PHOTO_FPS, (w, h))
 
-        print(f"Rendering photo ({w}x{h}) | Mode: {RENDER_MODE} | Orientation: {ORIENTATION_MODE}")
+        print(f"Rendering photo ({w}x{h}) | Mode: {args.mode} | Color: {args.color}")
         for i in range(total_frames):
             t = i / max(1, total_frames - 1)
             ease = 0.5 - 0.5 * math.cos(t * math.pi)
             z = ZOOM_START + (ZOOM_END - ZOOM_START) * ease
 
             zoomed = zoom_crop(base_frame, z)
-            writer.write(apply_typography_effect(zoomed, text_mask, i))
+            writer.write(
+                apply_typography_effect(zoomed, text_mask, i, args.mode, args.color, args.glow)
+            )
 
             if (i + 1) % 30 == 0 or i == total_frames - 1:
                 print(f"  Progress: {int((i + 1) / total_frames * 100)}%")
@@ -312,9 +361,9 @@ def process_media() -> None:
         writer.release()
 
     else:
-        transforms = compute_stabilization_transforms(INPUT_PATH) if STABILIZE_VIDEO else None
+        transforms = compute_stabilization_transforms(args.input) if args.stabilize else None
 
-        cap = cv2.VideoCapture(INPUT_PATH)
+        cap = cv2.VideoCapture(args.input)
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
@@ -324,18 +373,20 @@ def process_media() -> None:
             return
 
         src_h, src_w = first.shape[:2]
-        target_size = resolve_target_size(src_w, src_h)
+        target_size = resolve_target_size(src_w, src_h, args.orientation)
         first = fit_frame(first, target_size)
         h, w = first.shape[:2]
-        text_mask = create_text_mask(w, h, FONT_SIZE, LINE_SPACING)
-        writer = cv2.VideoWriter(OUTPUT_PATH, fourcc, fps, (w, h))
+        text_mask = create_text_mask(w, h, args.font_size, line_spacing)
+        writer = cv2.VideoWriter(args.output, fourcc, fps, (w, h))
 
-        stab_label = "ON" if STABILIZE_VIDEO else "OFF"
+        stab_label = "ON" if args.stabilize else "OFF"
         print(
             f"Pass 2/2: Rendering video ({w}x{h} @ {fps:.1f} fps) | "
-            f"Mode: {RENDER_MODE} | Stabilization: {stab_label}"
+            f"Mode: {args.mode} | Color: {args.color} | Stabilization: {stab_label}"
         )
-        writer.write(apply_typography_effect(first, text_mask, 0))
+        writer.write(
+            apply_typography_effect(first, text_mask, 0, args.mode, args.color, args.glow)
+        )
         idx = 1
 
         while True:
@@ -348,7 +399,9 @@ def process_media() -> None:
                 frame = stabilize_frame(frame, dx, dy, da)
 
             frame = fit_frame(frame, target_size)
-            writer.write(apply_typography_effect(frame, text_mask, idx))
+            writer.write(
+                apply_typography_effect(frame, text_mask, idx, args.mode, args.color, args.glow)
+            )
             idx += 1
 
             if idx % 30 == 0:
@@ -358,8 +411,8 @@ def process_media() -> None:
         cap.release()
         writer.release()
 
-    print(f"\nDone! Saved to: {os.path.abspath(OUTPUT_PATH)}")
+    print(f"\nDone! Saved to: {os.path.abspath(args.output)}")
 
 
 if __name__ == "__main__":
-    process_media()
+    process_media(parse_args())
